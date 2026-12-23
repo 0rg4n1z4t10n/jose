@@ -363,7 +363,7 @@ jose_openssl_jwk_to_EC_KEY(jose_cfg_t *cfg, const json_t *jwk)
     const json_t *d = NULL;
     int nid = NID_undef;
 
-    if (json_unpack((json_t *) jwk, "{s:s,s:s,s?o,s?o,s?o}", "kty", &kty,
+    if (json_unpack((json_t *) jwk, "{s:s,s:s,s:o,s:o,s?o}", "kty", &kty,
                     "crv", &crv, "x", &x, "y", &y, "d", &d) == -1)
         return NULL;
 
@@ -444,7 +444,7 @@ jose_openssl_jwk_flip_EC_Y(jose_cfg_t *cfg, json_t *jwk)
     if (!ctx || !p || !y1)
         goto egress;
 
-    if (!EC_GROUP_get_curve_GFp(grp, p, NULL, NULL, ctx))
+    if (!EC_GROUP_get_curve(grp, p, NULL, NULL, ctx))
         goto egress;
 
     /* Only field elements in [1, p - 1] have a distinct negation. */

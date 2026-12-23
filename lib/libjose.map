@@ -71,3 +71,8 @@ LIBJOSE_OPENSSL_1.0 {
 		jose_openssl_jwk_to_EVP_PKEY;
 		jose_openssl_jwk_to_RSA;
 };
+
+LIBJOSE_OPENSSL_1.1 {
+	global:
+		jose_openssl_jwk_flip_EC_Y;
+} LIBJOSE_OPENSSL_1.0;
