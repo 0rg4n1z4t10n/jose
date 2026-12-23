@@ -407,40 +407,52 @@ jose_openssl_jwk_to_EC_KEY(jose_cfg_t *cfg, const json_t *jwk)
 bool
 jose_openssl_jwk_flip_EC_Y(jose_cfg_t *cfg, json_t *jwk)
 {
-    const char *crv = NULL;
-    int nid = 0;
-    EC_GROUP *grp = NULL;
+    openssl_auto(BN_CTX) *ctx = NULL;
     openssl_auto(BIGNUM) *p = NULL;
     openssl_auto(BIGNUM) *y0 = NULL;
     openssl_auto(BIGNUM) *y1 = NULL;
+    const char *kty = NULL;
+    const char *crv = NULL;
+    const json_t *y = NULL;
+    EC_GROUP *grp = NULL;
     bool ret = false;
+    int nid = NID_undef;
     int len = 0;
 
-    if (json_unpack((json_t *) jwk, "{s:s}", "crv", &crv) < 0)
-        return ret;
+    if (json_unpack(jwk, "{s:s,s:s,s:o}",
+                    "kty", &kty, "crv", &crv, "y", &y) < 0)
+        return false;
+
+    if (strcmp(kty, "EC") != 0)
+        return false;
 
     switch (str2enum(crv, "P-256", "P-384", "P-521", "secp256k1", NULL)) {
     case 0: nid = NID_X9_62_prime256v1; break;
     case 1: nid = NID_secp384r1; break;
     case 2: nid = NID_secp521r1; break;
     case 3: nid = NID_secp256k1; break;
-    default: return ret;
+    default: return false;
     }
 
     grp = EC_GROUP_new_by_curve_name(nid);
     if (!grp)
-        return ret;
+        return false;
 
+    ctx = BN_CTX_new();
     p = BN_new();
-    if (!p || !EC_GROUP_get_curve_GFp(grp, p, NULL, NULL, NULL))
-        goto egress;
-
-    y0 = bn_decode_json(json_object_get(jwk, "y"));
-    if (!y0)
-        goto egress;
-
     y1 = BN_new();
-    if (!y1 || !BN_sub(y1, p, y0))
+    if (!ctx || !p || !y1)
+        goto egress;
+
+    if (!EC_GROUP_get_curve_GFp(grp, p, NULL, NULL, ctx))
+        goto egress;
+
+    /* Only field elements in [1, p - 1] have a distinct negation. */
+    y0 = bn_decode_json(y);
+    if (!y0 || BN_is_zero(y0) || BN_is_negative(y0) || BN_cmp(y0, p) >= 0)
+        goto egress;
+
+    if (!BN_sub(y1, p, y0))
         goto egress;
 
     len = (EC_GROUP_get_degree(grp) + 7) / 8;
@@ -452,6 +464,5 @@ jose_openssl_jwk_flip_EC_Y(jose_cfg_t *cfg, json_t *jwk)
 
 egress:
     EC_GROUP_free(grp);
-
     return ret;
 }

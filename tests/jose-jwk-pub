@@ -13,3 +13,26 @@ test "`echo $irsa    | jose jwk pub -i-`" = "$orsa"
 test "`echo $iec     | jose jwk pub -i-`" = "$oec"
 test "`echo $ijwkset | jose jwk pub -i-`" = "$ojwkset"
 test "`echo $iec     | jose jwk pub -i- -s`" = "{\"keys\":[$oec]}"
+
+# -f flips the Y coordinate of EC keys (y' = p - y), which negates the point.
+for crv in P-256 P-384 P-521 secp256k1; do
+    jwk="$(jose jwk gen -i '{"alg":"ECMR","crv":"'"$crv"'"}')"
+    pub="$(echo "$jwk" | jose jwk pub -i-)"
+    flp="$(echo "$jwk" | jose jwk pub -i- -f)"
+    test "$(echo "$pub" | jose fmt -j- -g x -u-)" = "$(echo "$flp" | jose fmt -j- -g x -u-)"
+    test "$(echo "$pub" | jose fmt -j- -g y -u-)" != "$(echo "$flp" | jose fmt -j- -g y -u-)"
+    test "$(echo "$pub" | jose fmt -j- -g y -u- | wc -c)" = "$(echo "$flp" | jose fmt -j- -g y -u- | wc -c)"
+    # Flipping twice gives the original key back.
+    test "$(echo "$flp" | jose jwk pub -i- -f)" = "$pub"
+    # ECMR is linear, so exchanging with the negated point gives the negated
+    # shared point. This is what lets clevis recover from a server that
+    # returned the wrong Y.
+    eph="$(jose jwk gen -i '{"alg":"ECMR","crv":"'"$crv"'"}')"
+    k0="$(echo "$eph$pub" | jose jwk exc -i '{"alg":"ECMR"}' -l- -r-)"
+    k1="$(echo "$eph$flp" | jose jwk exc -i '{"alg":"ECMR"}' -l- -r-)"
+    test "$(echo "$k0" | jose jwk pub -i- -f)" = "$(echo "$k1" | jose jwk pub -i-)"
+done
+
+# Keys that are not EC, or that have no Y coordinate, are refused.
+! echo "$ioct" | jose jwk pub -i- -f
+! echo '{"kty":"EC","crv":"P-256","x":"AA"}' | jose jwk pub -i- -f
